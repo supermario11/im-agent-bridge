@@ -10,7 +10,7 @@
     "start": "node dist/main.js",
     "setup:wechat": "node dist/main.js setup wechat",
     "setup:feishu": "node dist/main.js setup feishu",
-    "daemon": "node dist/main.js start"
+    "daemon": "bash scripts/daemon.sh"
   },
   "keywords": [
     "im",

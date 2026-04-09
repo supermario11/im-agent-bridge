@@ -116,16 +116,13 @@ const agent = new ClaudeCodeAgent();
 npm start
 ```
 
-### 方式 2：守护进程（推荐生产环境）
+### 方式 2：守护进程（推荐）
 
 ```bash
-# macOS/Linux
-npm run daemon
-
-# 或使用 PM2
-pm2 start dist/main.js --name "im-agent-bridge"
-pm2 save
-pm2 startup
+# macOS
+npm run daemon -- start
+npm run daemon -- status
+npm run daemon -- logs
 ```
 
 ### 方式 3：Docker
@@ -162,14 +159,30 @@ docker run -d \
 
 1. 在微信中找到你的 Bot
 2. 发送消息：`你好`
-3. 等待 Claude 回复
+3. 等待 Codex 回复
 
 **预期响应**：
 
 ```
-收到你的消息！我是 Claude，通过 IM Agent Bridge 运行。
-有什么可以帮助你的吗？
+会收到一条正常文本回复；如果处理较慢，可能会先收到：
+正在处理，请稍候...
 ```
+
+---
+
+## 微信内置命令
+
+在微信里可直接发送：
+
+- `/help`
+- `/status`
+- `/clear`
+- `/cwd`
+- `/cwd <path>`
+- `/model`
+- `/model <name>`
+- `/permission`
+- `/permission <mode>`
 
 ---
 
@@ -205,7 +218,7 @@ docker run -d \
 - 🕐 30 秒冷却期，避免频繁提示
 - ✅ 处理完成立即取消定时器
 
-您可以在 `src/router.ts` 中调整这些参数。
+您可以在 [router.ts](/Users/xiaoyang/Documents/im-agent-bridge/src/router.ts) 中调整这些参数。
 
 ---
 

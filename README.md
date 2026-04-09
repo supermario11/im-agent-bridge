@@ -91,6 +91,21 @@ PERMISSION_MODE=default
 npm start
 ```
 
+### 4. 后台运行（macOS）
+
+```bash
+npm run daemon -- start
+npm run daemon -- status
+npm run daemon -- logs
+```
+
+可用后台命令：
+- `npm run daemon -- start`
+- `npm run daemon -- stop`
+- `npm run daemon -- restart`
+- `npm run daemon -- status`
+- `npm run daemon -- logs`
+
 ## 📖 使用示例
 
 ### 基础使用
@@ -182,6 +197,20 @@ router.registerAdapter(wechat);
 await router.start();
 ```
 
+## 微信命令
+
+当前微信里可直接使用：
+
+- `/help` 查看命令帮助
+- `/status` 查看当前会话状态
+- `/clear` 清空当前会话上下文
+- `/cwd` 查看当前工作目录
+- `/cwd <path>` 切换工作目录
+- `/model` 查看当前模型
+- `/model <name>` 切换模型
+- `/permission` 查看当前权限模式
+- `/permission <mode>` 切换权限模式
+
 ### 添加回调
 
 ```typescript
@@ -255,6 +284,21 @@ await router.start();
 - **延迟发送**: 快速响应不打扰用户
 - **冷却期**: 30 秒内不重复提示
 - **自动清理**: 处理完成立即取消定时器
+
+### 后台服务
+
+macOS 下会使用 `launchd`，配置文件位于：
+
+```bash
+~/Library/LaunchAgents/com.xiaoyang.im-agent-bridge.plist
+```
+
+日志位于：
+
+```bash
+.im-agent-bridge/logs/daemon.out.log
+.im-agent-bridge/logs/daemon.err.log
+```
 
 ### 并发控制
 

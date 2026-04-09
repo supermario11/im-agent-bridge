@@ -457,6 +457,23 @@ export class MessageRouter {
     const [command, ...args] = text.split(/\s+/);
 
     switch (command.toLowerCase()) {
+      case '/help':
+        return {
+          handled: true,
+          text: [
+            '可用命令:',
+            '/help - 查看命令帮助',
+            '/status - 查看当前会话状态',
+            '/clear - 清空当前会话上下文',
+            '/cwd - 查看当前工作目录',
+            '/cwd <path> - 切换工作目录',
+            '/model - 查看当前模型',
+            '/model <name> - 切换模型',
+            '/permission - 查看当前权限模式',
+            '/permission <mode> - 切换权限模式',
+          ].join('\n'),
+        };
+
       case '/status':
         return {
           handled: true,
@@ -570,7 +587,7 @@ export class MessageRouter {
       default:
         return {
           handled: true,
-          text: '未知命令。可用命令: /status, /clear, /cwd [path], /model [name], /permission [mode]',
+          text: '未知命令。发送 /help 查看可用命令。',
         };
     }
   }
