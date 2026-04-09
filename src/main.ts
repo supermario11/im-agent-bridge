@@ -5,11 +5,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+import { spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { MessageRouter } from './router.js';
 import { WeChatAdapter } from './adapters/wechat.js';
 import { FeishuAdapter } from './adapters/feishu.js';
-import { ClaudeCodeAgent } from './agents/claude.js';
+import { CodexAgent } from './agents/codex.js';
+import { startQrLogin, waitForQrScan } from './adapters/wechat-login.js';
 
 /**
  * 支持的权限模式
@@ -18,6 +20,7 @@ type PermissionMode = 'default' | 'acceptEdits' | 'plan' | 'auto';
 
 const DEFAULT_WECHAT_BASE_URL = 'https://ilinkai.weixin.qq.com';
 const ENV_PATH = path.resolve(process.cwd(), '.env');
+const QR_PATH = path.resolve(process.cwd(), '.wechat-qrcode.png');
 
 function parseEnvFile(content: string): Record<string, string> {
   const env: Record<string, string> = {};
@@ -65,6 +68,22 @@ function writeEnvFile(filePath: string, env: Record<string, string>): void {
   fs.writeFileSync(filePath, lines.join('\n'));
 }
 
+function openFile(filePath: string): void {
+  const platform = process.platform;
+
+  if (platform === 'darwin') {
+    spawnSync('open', [filePath], { stdio: 'ignore' });
+    return;
+  }
+
+  if (platform === 'win32') {
+    spawnSync('cmd', ['/c', 'start', '', filePath], { stdio: 'ignore' });
+    return;
+  }
+
+  spawnSync('xdg-open', [filePath], { stdio: 'ignore' });
+}
+
 function parsePermissionMode(value?: string): PermissionMode {
   if (
     value === 'default' ||
@@ -82,6 +101,7 @@ async function setupWeChat(): Promise<void> {
 
   const currentEnv = {
     WECHAT_TOKEN: process.env.WECHAT_TOKEN || '',
+    WECHAT_ACCOUNT_ID: process.env.WECHAT_ACCOUNT_ID || '',
     WECHAT_BASE_URL: process.env.WECHAT_BASE_URL || DEFAULT_WECHAT_BASE_URL,
     WORKING_DIR: process.env.WORKING_DIR || process.cwd(),
     PERMISSION_MODE: parsePermissionMode(process.env.PERMISSION_MODE),
@@ -93,20 +113,81 @@ async function setupWeChat(): Promise<void> {
   });
 
   try {
-    console.log('微信手动配置向导\n');
-    console.log('当前项目还没有实现扫码登录。这里会把你已有的微信 Bot Token 写入 .env。\n');
+    console.log('微信配置向导\n');
 
-    const tokenInput = await rl.question(
-      `WECHAT_TOKEN [${currentEnv.WECHAT_TOKEN ? '已存在，回车保留' : '必填'}]: `,
+    const modeInput = await rl.question(
+      '配置方式 (scan/manual) [scan]: ',
     );
-    const token = tokenInput.trim() || currentEnv.WECHAT_TOKEN;
+    const mode = (modeInput.trim() || 'scan').toLowerCase();
 
-    if (!token) {
-      throw new Error('WECHAT_TOKEN 不能为空');
+    let token = currentEnv.WECHAT_TOKEN;
+    let accountId = currentEnv.WECHAT_ACCOUNT_ID;
+    let baseUrl = currentEnv.WECHAT_BASE_URL;
+
+    if (mode === 'scan') {
+      while (true) {
+        const qr = await startQrLogin(baseUrl);
+        const isHeadlessLinux = process.platform === 'linux' &&
+          !process.env.DISPLAY &&
+          !process.env.WAYLAND_DISPLAY;
+
+        if (isHeadlessLinux) {
+          const qrcodeTerminal = await import('qrcode-terminal');
+          console.log('\n请用微信扫描下方二维码：\n');
+          qrcodeTerminal.default.generate(qr.qrcodeUrl, { small: true });
+          console.log();
+        } else {
+          const QRCode = await import('qrcode');
+          const pngData = await QRCode.toBuffer(qr.qrcodeUrl, { type: 'png', width: 400, margin: 2 });
+          fs.writeFileSync(QR_PATH, pngData);
+          openFile(QR_PATH);
+          console.log(`已打开二维码图片: ${QR_PATH}`);
+        }
+
+        console.log('等待扫码绑定...');
+
+        try {
+          const auth = await waitForQrScan(qr.qrcodeId, qr.baseUrl);
+          token = auth.token;
+          accountId = auth.accountId;
+          baseUrl = auth.baseUrl;
+          console.log('✅ 微信扫码绑定成功');
+          break;
+        } catch (error: any) {
+          if (String(error?.message || '').includes('二维码已过期')) {
+            console.log('⚠️ 二维码已过期，正在刷新...\n');
+            continue;
+          }
+          throw error;
+        }
+      }
+
+      try {
+        fs.unlinkSync(QR_PATH);
+      } catch {}
+    } else {
+      console.log('使用手动 token 配置。\n');
+
+      const tokenInput = await rl.question(
+        `WECHAT_TOKEN [${currentEnv.WECHAT_TOKEN ? '已存在，回车保留' : '必填'}]: `,
+      );
+      token = tokenInput.trim() || currentEnv.WECHAT_TOKEN;
+
+      const accountIdInput = await rl.question(
+        `WECHAT_ACCOUNT_ID [${currentEnv.WECHAT_ACCOUNT_ID || '必填'}]: `,
+      );
+      accountId = accountIdInput.trim() || currentEnv.WECHAT_ACCOUNT_ID;
+
+      if (!token) {
+        throw new Error('WECHAT_TOKEN 不能为空');
+      }
+      if (!accountId) {
+        throw new Error('WECHAT_ACCOUNT_ID 不能为空');
+      }
     }
 
     const baseUrlInput = await rl.question(
-      `WECHAT_BASE_URL [${currentEnv.WECHAT_BASE_URL}]: `,
+      `WECHAT_BASE_URL [${baseUrl}]: `,
     );
     const workingDirInput = await rl.question(
       `WORKING_DIR [${currentEnv.WORKING_DIR}]: `,
@@ -117,7 +198,8 @@ async function setupWeChat(): Promise<void> {
 
     writeEnvFile(ENV_PATH, {
       WECHAT_TOKEN: token,
-      WECHAT_BASE_URL: baseUrlInput.trim() || currentEnv.WECHAT_BASE_URL,
+      WECHAT_ACCOUNT_ID: accountId,
+      WECHAT_BASE_URL: baseUrlInput.trim() || baseUrl,
       WORKING_DIR: workingDirInput.trim() || currentEnv.WORKING_DIR,
       PERMISSION_MODE: parsePermissionMode(permissionModeInput.trim() || currentEnv.PERMISSION_MODE),
     });
@@ -138,7 +220,7 @@ async function startBridge() {
   console.log('🚀 IM Agent Bridge 启动中...\n');
 
   // 1. 创建 Agent
-  const agent = new ClaudeCodeAgent();
+  const agent = new CodexAgent();
 
   // 2. 创建路由器
   const router = new MessageRouter(agent, {
@@ -153,6 +235,7 @@ async function startBridge() {
     wechatAdapter.setAuth(
       process.env.WECHAT_TOKEN,
       process.env.WECHAT_BASE_URL || DEFAULT_WECHAT_BASE_URL,
+      process.env.WECHAT_ACCOUNT_ID,
     );
     router.registerAdapter(wechatAdapter);
   } else {

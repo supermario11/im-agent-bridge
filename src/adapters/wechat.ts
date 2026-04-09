@@ -10,6 +10,9 @@ import type {
   MediaType,
   Platform,
 } from '../types.js';
+import { startQrLogin, waitForQrScan } from './wechat-login.js';
+import fs from 'node:fs';
+import path from 'node:path';
 
 /**
  * 微信 API 响应
@@ -40,13 +43,17 @@ export class WeChatAdapter implements IMAdapter {
 
   private token: string = '';
   private baseUrl: string;
+  private accountId: string = '';
   private uin: string = '';
   private syncBuf: string = '';
   private running: boolean = false;
   private abortController: AbortController | null = null;
+  private syncBufPath: string;
 
   constructor(baseUrl: string = 'https://ilinkai.weixin.qq.com') {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
+    this.syncBufPath = path.resolve(process.cwd(), '.im-agent-bridge', 'wechat-sync-buf.json');
+    this.syncBuf = this.loadSyncBuf();
   }
 
   /**
@@ -54,19 +61,17 @@ export class WeChatAdapter implements IMAdapter {
    */
   async authenticate(): Promise<AuthResult> {
     try {
-      // TODO: 实现完整的扫码登录流程
-      // 1. startQrLogin()
-      // 2. 显示二维码
-      // 3. waitForQrScan()
-      // 4. 获取 token
+      const { qrcodeId, qrcodeUrl, baseUrl } = await startQrLogin(this.baseUrl);
+      console.log('请扫描二维码完成微信绑定:');
+      console.log(qrcodeUrl);
 
-      // 这里简化为直接提示用户
-      console.log('⚠️  微信认证需要实现扫码登录流程');
-      console.log('请参考 wechat-claude-code 项目的 login.ts');
+      const auth = await waitForQrScan(qrcodeId, baseUrl);
+      this.setAuth(auth.token!, auth.baseUrl, auth.accountId);
 
       return {
-        success: false,
-        error: '未实现扫码登录',
+        success: true,
+        token: auth.token,
+        userInfo: auth.userInfo,
       };
     } catch (error: any) {
       return {
@@ -79,10 +84,13 @@ export class WeChatAdapter implements IMAdapter {
   /**
    * 设置认证信息（用于测试或手动配置）
    */
-  setAuth(token: string, baseUrl?: string): void {
+  setAuth(token: string, baseUrl?: string, accountId?: string): void {
     this.token = token;
     if (baseUrl) {
       this.baseUrl = baseUrl.replace(/\/+$/, '');
+    }
+    if (accountId) {
+      this.accountId = accountId;
     }
     this.uin = this.generateUin();
     console.log(`✅ 微信认证已设置 (token: ${token.slice(0, 10)}...)`);
@@ -116,6 +124,7 @@ export class WeChatAdapter implements IMAdapter {
         // 保存 sync buffer
         if (resp.get_updates_buf) {
           this.syncBuf = resp.get_updates_buf;
+          this.saveSyncBuf(this.syncBuf);
         }
 
         // 处理消息（带去重）
@@ -170,18 +179,33 @@ export class WeChatAdapter implements IMAdapter {
    */
   async sendMessage(message: UnifiedMessage): Promise<SendResult> {
     try {
+      if (!this.accountId) {
+        throw new Error('缺少 WECHAT_ACCOUNT_ID，无法按微信 Bot 协议发送消息');
+      }
+
       const req = {
-        context_token: message.contextToken || '',
-        to_user_id: message.userId,
-        content: [
-          {
-            type: message.type,
-            text: message.text || '',
-          },
-        ],
+        msg: {
+          from_user_id: this.accountId,
+          to_user_id: message.userId,
+          client_id: `im-bridge-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          message_type: 2,
+          message_state: 2,
+          context_token: message.contextToken || '',
+          item_list: [
+            {
+              type: 1,
+              text_item: {
+                text: message.text || '',
+              },
+            },
+          ],
+        },
       };
 
-      await this.request('ilink/bot/sendmessage', req);
+      const resp = await this.request<{ ret?: number }>('ilink/bot/sendmessage', req);
+      if (resp.ret === -2) {
+        throw new Error('微信发送被限流，请稍后重试');
+      }
 
       return {
         success: true,
@@ -290,8 +314,12 @@ export class WeChatAdapter implements IMAdapter {
 
     // 提取文本
     const text = msg.item_list
-      .filter((item: any) => item.type === 'text' || item.text)
-      .map((item: any) => item.text)
+      .map((item: any) => {
+        if (typeof item?.text === 'string') return item.text;
+        if (typeof item?.text_item?.text === 'string') return item.text_item.text;
+        return '';
+      })
+      .filter(Boolean)
       .join('\n');
 
     if (!text) return null;
@@ -320,5 +348,20 @@ export class WeChatAdapter implements IMAdapter {
         resolve();
       }, { once: true });
     });
+  }
+
+  private loadSyncBuf(): string {
+    try {
+      const raw = fs.readFileSync(this.syncBufPath, 'utf-8');
+      const parsed = JSON.parse(raw) as { syncBuf?: string };
+      return parsed.syncBuf || '';
+    } catch {
+      return '';
+    }
+  }
+
+  private saveSyncBuf(syncBuf: string): void {
+    fs.mkdirSync(path.dirname(this.syncBufPath), { recursive: true });
+    fs.writeFileSync(this.syncBufPath, JSON.stringify({ syncBuf }) + '\n', 'utf-8');
   }
 }

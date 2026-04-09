@@ -30,6 +30,10 @@ export class ClaudeCodeAgent implements Agent {
    * 处理消息
    */
   async process(message: UnifiedMessage, session: Session): Promise<AgentResponse> {
+    const textParts: string[] = [];
+    let sessionId: string = '';
+    let error: string | undefined;
+
     try {
       console.log(`🤖 Claude 处理消息: ${message.text?.slice(0, 50)}...`);
 
@@ -47,11 +51,6 @@ export class ClaudeCodeAgent implements Agent {
         prompt: message.text || '你好',
         options,
       });
-
-      // 收集响应
-      const textParts: string[] = [];
-      let sessionId: string = '';
-      let error: string | undefined;
 
       for await (const msg of result) {
         // 提取 session_id
@@ -118,6 +117,16 @@ export class ClaudeCodeAgent implements Agent {
       };
     } catch (err: any) {
       console.error('Claude 处理失败:', err);
+
+      const partialText = textParts.join('\n').trim();
+      if (partialText) {
+        return {
+          text: partialText,
+          success: false,
+          sessionId: sessionId || undefined,
+          error: err.message,
+        };
+      }
 
       return {
         text: `⚠️ Claude 处理出错: ${err.message || '未知错误'}`,

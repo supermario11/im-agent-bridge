@@ -2,7 +2,7 @@
 
 **通用 IM 到 AI Agent 的桥接系统**
 
-支持微信、飞书等多个 IM 平台，可接入任何 AI Agent（Claude Code、GPT-4 等）。
+支持微信、飞书等多个 IM 平台，可接入任何 AI Agent（Codex、Claude Code、GPT-4 等）。
 
 ## ✨ 特性
 
@@ -83,10 +83,10 @@ npm start
 ### 基础使用
 
 ```typescript
-import { MessageRouter, WeChatAdapter, ClaudeCodeAgent } from 'im-agent-bridge';
+import { MessageRouter, WeChatAdapter, CodexAgent } from 'im-agent-bridge';
 
 // 1. 创建 Agent
-const agent = new ClaudeCodeAgent();
+const agent = new CodexAgent();
 
 // 2. 创建路由器
 const router = new MessageRouter(agent, {

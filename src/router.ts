@@ -2,6 +2,8 @@
 // 消息路由器 - 连接 IM 平台和 Agent
 // ============================================================================
 
+import fs from 'node:fs';
+import path from 'node:path';
 import type {
   IMAdapter,
   Agent,
@@ -14,6 +16,10 @@ import type {
   AgentResponse,
 } from './types.js';
 
+const PROCESSING_ACK_DELAY_MS = 1500;
+const PROCESSING_ACK_TEXT = '正在处理，请稍候...';
+const PROCESSING_ACK_COOLDOWN_MS = 30_000;
+
 /**
  * 会话存储接口
  */
@@ -22,6 +28,7 @@ interface SessionStore {
   set(sessionId: string, session: Session): void;
   delete(sessionId: string): void;
   has(sessionId: string): boolean;
+  count(): number;
 }
 
 /**
@@ -44,6 +51,92 @@ class MemorySessionStore implements SessionStore {
 
   has(sessionId: string): boolean {
     return this.sessions.has(sessionId);
+  }
+
+  count(): number {
+    return this.sessions.size;
+  }
+}
+
+/**
+ * 文件会话存储
+ */
+class FileSessionStore implements SessionStore {
+  private sessions = new Map<string, Session>();
+  private sessionsDir: string;
+
+  constructor(baseDir: string) {
+    this.sessionsDir = path.join(baseDir, 'sessions');
+    fs.mkdirSync(this.sessionsDir, { recursive: true });
+    this.loadSessions();
+  }
+
+  get(sessionId: string): Session | undefined {
+    return this.sessions.get(sessionId);
+  }
+
+  set(sessionId: string, session: Session): void {
+    this.sessions.set(sessionId, session);
+    this.persistSession(sessionId, session);
+  }
+
+  delete(sessionId: string): void {
+    this.sessions.delete(sessionId);
+    try {
+      fs.unlinkSync(this.getSessionPath(sessionId));
+    } catch {}
+  }
+
+  has(sessionId: string): boolean {
+    return this.sessions.has(sessionId);
+  }
+
+  count(): number {
+    return this.sessions.size;
+  }
+
+  private loadSessions(): void {
+    let files: string[] = [];
+    try {
+      files = fs.readdirSync(this.sessionsDir).filter((file) => file.endsWith('.json'));
+    } catch {
+      return;
+    }
+
+    for (const file of files) {
+      const filePath = path.join(this.sessionsDir, file);
+      try {
+        const raw = fs.readFileSync(filePath, 'utf-8');
+        const session = this.normalizeSession(JSON.parse(raw) as Session);
+        this.sessions.set(session.id, session);
+      } catch (error) {
+        console.error(`加载会话失败: ${filePath}`, error);
+      }
+    }
+  }
+
+  private normalizeSession(session: Session): Session {
+    return {
+      ...session,
+      state: 'idle',
+      chatHistory: Array.isArray(session.chatHistory) ? session.chatHistory : [],
+      metadata: session.metadata && typeof session.metadata === 'object' ? session.metadata : {},
+      createdAt: typeof session.createdAt === 'number' ? session.createdAt : Date.now(),
+      lastActiveAt: typeof session.lastActiveAt === 'number' ? session.lastActiveAt : Date.now(),
+    };
+  }
+
+  private persistSession(sessionId: string, session: Session): void {
+    fs.mkdirSync(this.sessionsDir, { recursive: true });
+    fs.writeFileSync(
+      this.getSessionPath(sessionId),
+      JSON.stringify(session, null, 2) + '\n',
+      'utf-8',
+    );
+  }
+
+  private getSessionPath(sessionId: string): string {
+    return path.join(this.sessionsDir, `${encodeURIComponent(sessionId)}.json`);
   }
 }
 
@@ -72,7 +165,7 @@ export class MessageRouter {
     this.agent = agent;
     this.config = config;
     this.callbacks = callbacks;
-    this.sessionStore = new MemorySessionStore();
+    this.sessionStore = this.createSessionStore();
   }
 
   /**
@@ -193,9 +286,44 @@ export class MessageRouter {
     const abortController = new AbortController();
     this.abortControllers.set(session.id, abortController);
 
+    let processingAckSent = false;
+    const lastProcessingAckAt =
+      typeof session.metadata.lastProcessingAckAt === 'number'
+        ? session.metadata.lastProcessingAckAt
+        : 0;
+    const shouldSendProcessingAck =
+      Date.now() - lastProcessingAckAt >= PROCESSING_ACK_COOLDOWN_MS;
+
+    const processingAckTimer = setTimeout(() => {
+      if (!shouldSendProcessingAck) {
+        return;
+      }
+
+      processingAckSent = true;
+      session.metadata.lastProcessingAckAt = Date.now();
+      this.sessionStore.set(session.id, session);
+
+      const processingMessage: UnifiedMessage = {
+        id: `processing_${Date.now()}`,
+        platform: message.platform,
+        userId: message.userId,
+        chatId: message.chatId,
+        type: 'text',
+        text: PROCESSING_ACK_TEXT,
+        timestamp: Date.now(),
+        contextToken: message.contextToken,
+        raw: {},
+      };
+
+      adapter.sendMessage(processingMessage).catch((error) => {
+        console.error('发送处理中提示失败:', error);
+      });
+    }, PROCESSING_ACK_DELAY_MS);
+
     try {
       // 6. 调用 Agent 处理
       const response = await this.agent.process(message, session);
+      clearTimeout(processingAckTimer);
 
       // 7. 发送响应
       if (response.text) {
@@ -226,6 +354,7 @@ export class MessageRouter {
         await this.callbacks.onAfterProcess(message, response);
       }
     } catch (error: any) {
+      clearTimeout(processingAckTimer);
       console.error('Agent 处理失败:', error);
 
       // 发送错误消息
@@ -252,6 +381,11 @@ export class MessageRouter {
         await this.callbacks.onError(error, message);
       }
     } finally {
+      clearTimeout(processingAckTimer);
+      if (processingAckSent) {
+        console.log(`💬 已发送处理中提示: ${session.id}`);
+      }
+
       // 清理 AbortController
       if (this.abortControllers.get(session.id) === abortController) {
         this.abortControllers.delete(session.id);
@@ -298,18 +432,19 @@ export class MessageRouter {
     sessions: number;
     activeProcessing: number;
   } {
-    let sessionCount = 0;
-    let activeCount = 0;
-
-    // 遍历所有会话
-    for (const [_, adapter] of this.adapters) {
-      // 这里简化处理，实际可以从 sessionStore 统计
-    }
-
     return {
       platforms: this.adapters.size,
-      sessions: sessionCount,
+      sessions: this.sessionStore.count(),
       activeProcessing: this.abortControllers.size,
     };
+  }
+
+  private createSessionStore(): SessionStore {
+    try {
+      return new FileSessionStore(path.resolve(process.cwd(), '.im-agent-bridge'));
+    } catch (error) {
+      console.error('初始化文件会话存储失败，回退到内存存储:', error);
+      return new MemorySessionStore();
+    }
   }
 }

@@ -11,6 +11,7 @@ export { FeishuAdapter } from './adapters/feishu.js';
 
 // Agent
 export { ClaudeCodeAgent } from './agents/claude.js';
+export { CodexAgent } from './agents/codex.js';
 
 // 类型
 export type {

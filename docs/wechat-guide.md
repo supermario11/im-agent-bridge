@@ -2,7 +2,7 @@
 
 ## 前提条件
 
-- 已获得微信 Bot Token
+- 可使用微信扫码绑定
 - Node.js 18+ 环境
 - 了解基本的命令行操作
 
@@ -24,30 +24,26 @@ npm run build
 
 ---
 
-## 第二步：获取微信 Bot Token
+## 第二步：扫码绑定微信
 
-> **⚠️ 重要说明**
->
-> 本项目**不提供**微信 Token 自动获取功能。你需要先从外部平台获取有效的 `WECHAT_TOKEN`，然后使用本项目的配置工具写入。
->
-> 微信 Bot API 使用 Bearer Token 认证，Token 需要通过第三方服务获取。项目内无法直接扫码获取 Token。
+运行：
 
-### 方法 1：通过 OpenClaw 获取（推荐）
+```bash
+npm run setup:wechat
+```
 
-1. 访问 https://openclaw.com 或 https://docs.openclaw.ai
-2. 注册账号并创建 Bot
-3. 使用**微信扫码授权**（在 OpenClaw 平台上）
-4. 复制生成的 **Bot Token**
+默认会进入 `scan` 模式：
+1. 请求二维码
+2. 打开二维码图片，或在无图形界面的 Linux 终端里直接输出二维码
+3. 用微信扫码确认
+4. 自动拿到 `WECHAT_TOKEN` 和 `WECHAT_ACCOUNT_ID`
+5. 写入项目根目录的 `.env`
 
-### 方法 2：通过其他第三方服务
-
-搜索 "微信 Bot Token" 或 "WeChat Bot API" 相关服务，按照各平台说明获取 Token。
+如果你已经有现成 token，也可以在向导里选择 `manual` 模式手工填写。
 
 ---
 
 ## 第三步：配置 Token
-
-获得 Token 后，有两种方式配置到项目：
 
 ### 方式 1：交互式配置（推荐）
 
@@ -56,11 +52,12 @@ npm run setup:wechat
 ```
 
 这会启动配置向导：
-1. 提示输入 `WECHAT_TOKEN`（必填）
-2. 提示输入 `WECHAT_BASE_URL`（可选，默认 https://ilinkai.weixin.qq.com）
-3. 提示输入 `WORKING_DIR`（可选，Claude 工作目录）
-4. 提示输入 `PERMISSION_MODE`（可选，默认 default）
-5. 自动写入项目根目录的 `.env` 文件
+1. 默认扫码获取 `WECHAT_TOKEN`
+2. 自动获取 `WECHAT_ACCOUNT_ID`
+3. 提示输入 `WECHAT_BASE_URL`（可选，默认 https://ilinkai.weixin.qq.com）
+4. 提示输入 `WORKING_DIR`（可选，Claude 工作目录）
+5. 提示输入 `PERMISSION_MODE`（可选，默认 default）
+6. 自动写入项目根目录的 `.env` 文件
 
 ### 方式 2：手动编辑 .env
 
@@ -74,7 +71,8 @@ nano .env  # 或使用其他编辑器
 
 `.env` 文件内容：
 ```bash
-WECHAT_TOKEN=你从OpenClaw获取的token
+WECHAT_TOKEN=扫码后获取的token
+WECHAT_ACCOUNT_ID=扫码后获取的bot账号id
 WECHAT_BASE_URL=https://ilinkai.weixin.qq.com
 WORKING_DIR=/path/to/your/project
 PERMISSION_MODE=default
@@ -84,7 +82,8 @@ PERMISSION_MODE=default
 
 | 变量 | 必填 | 说明 | 默认值 |
 |------|------|------|--------|
-| `WECHAT_TOKEN` | ✅ | Bot Token（从外部平台获取） | - |
+| `WECHAT_TOKEN` | ✅ | Bot Token | - |
+| `WECHAT_ACCOUNT_ID` | ✅ | Bot 账号 ID，用于回发消息 | - |
 | `WECHAT_BASE_URL` | ❌ | API 地址 | https://ilinkai.weixin.qq.com |
 | `WORKING_DIR` | ❌ | Claude 工作目录 | 当前目录 |
 | `PERMISSION_MODE` | ❌ | 权限模式 (default/acceptEdits/plan/auto) | default |
@@ -216,7 +215,7 @@ WORKING_DIR=/projects/user123
 
 **解决方案**：
 ```bash
-# 重新写入 Token
+# 重新扫码绑定
 npm run setup:wechat
 
 # 重启服务
@@ -239,7 +238,7 @@ HTTP 401: Unauthorized
 **解决方案**：
 1. 检查 Token 是否正确
 2. 确认 Token 未过期
-3. 重新获取 Token
+3. 重新运行 `npm run setup:wechat`
 
 ---
 

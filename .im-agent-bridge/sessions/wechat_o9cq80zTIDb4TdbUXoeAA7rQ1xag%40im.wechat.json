@@ -1,0 +1,36 @@
+{
+  "id": "wechat_o9cq80zTIDb4TdbUXoeAA7rQ1xag@im.wechat",
+  "platform": "wechat",
+  "userId": "o9cq80zTIDb4TdbUXoeAA7rQ1xag@im.wechat",
+  "state": "idle",
+  "workingDirectory": "/Users/xiaoyang/Documents/im-agent-bridge",
+  "permissionMode": "default",
+  "chatHistory": [
+    {
+      "role": "user",
+      "content": "好的，那你能切换工作目录吗？",
+      "timestamp": 1775720415397
+    },
+    {
+      "role": "assistant",
+      "content": "可以。你告诉我目标路径，我后续执行命令时就按那个目录来。\n\n当前工作目录是：\n`/Users/xiaoyang/Documents/im-agent-bridge`\n\n你直接发我新的目录路径就行。",
+      "timestamp": 1775720444301
+    },
+    {
+      "role": "user",
+      "content": "蓝鲸-4729",
+      "timestamp": 1775720536321
+    },
+    {
+      "role": "assistant",
+      "content": "我这边没找到叫“蓝鲸-4729”的目录。\n\n如果这是目录名，直接发我完整路径。\n如果这是分支名或任务号，也可以说一下你想切到哪个项目目录。",
+      "timestamp": 1775720562045
+    }
+  ],
+  "metadata": {
+    "lastProcessingAckAt": 1775720537822
+  },
+  "createdAt": 1775720415397,
+  "lastActiveAt": 1775720536321,
+  "sdkSessionId": "019d712f-411b-77f2-afb7-aa37924fe048"
+}
