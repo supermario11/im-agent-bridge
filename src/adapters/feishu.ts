@@ -113,17 +113,17 @@ export class FeishuAdapter implements IMAdapter {
    */
   async sendMessage(message: UnifiedMessage): Promise<SendResult> {
     try {
+      const url = new URL('https://open.feishu.cn/open-apis/im/v1/messages');
+      url.searchParams.set('receive_id_type', 'chat_id');
+
       const response = await fetch(
-        'https://open.feishu.cn/open-apis/im/v1/messages',
+        url,
         {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${this.tenantAccessToken}`,
           },
-          params: {
-            receive_id_type: 'chat_id',
-          } as any,
           body: JSON.stringify({
             receive_id: message.chatId,
             msg_type: 'text',

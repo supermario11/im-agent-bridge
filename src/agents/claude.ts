@@ -5,6 +5,20 @@
 import { query, type Options } from '@anthropic-ai/claude-agent-sdk';
 import type { Agent, UnifiedMessage, Session, AgentResponse } from '../types.js';
 
+function toSdkPermissionMode(session: Session): Options['permissionMode'] {
+  switch (session.permissionMode) {
+    case 'acceptEdits':
+      return 'acceptEdits';
+    case 'plan':
+      return 'plan';
+    case 'auto':
+      return 'bypassPermissions';
+    case 'default':
+    default:
+      return 'default';
+  }
+}
+
 /**
  * Claude Code Agent
  * 使用 Anthropic Claude Agent SDK
@@ -23,7 +37,8 @@ export class ClaudeCodeAgent implements Agent {
       const options: Options = {
         cwd: session.workingDirectory,
         model: session.model,
-        permissionMode: session.permissionMode || 'default',
+        permissionMode: toSdkPermissionMode(session),
+        allowDangerouslySkipPermissions: session.permissionMode === 'auto',
         resume: session.sdkSessionId,
       };
 
