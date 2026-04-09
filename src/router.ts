@@ -20,6 +20,11 @@ const PROCESSING_ACK_DELAY_MS = 1500;
 const PROCESSING_ACK_TEXT = '正在处理，请稍候...';
 const PROCESSING_ACK_COOLDOWN_MS = 30_000;
 
+interface CommandResult {
+  handled: boolean;
+  text?: string;
+}
+
 /**
  * 会话存储接口
  */
@@ -260,6 +265,25 @@ export class MessageRouter {
     // 1. 获取或创建会话
     const session = this.getOrCreateSession(message);
 
+    // 1.1 处理内置命令
+    const commandResult = this.handleCommand(message, session);
+    if (commandResult.handled) {
+      if (commandResult.text) {
+        await adapter.sendMessage({
+          id: `command_${Date.now()}`,
+          platform: message.platform,
+          userId: message.userId,
+          chatId: message.chatId,
+          type: 'text',
+          text: commandResult.text,
+          timestamp: Date.now(),
+          contextToken: message.contextToken,
+          raw: {},
+        });
+      }
+      return;
+    }
+
     // 2. 回调：处理前
     if (this.callbacks.onBeforeProcess) {
       await this.callbacks.onBeforeProcess(message);
@@ -422,6 +446,133 @@ export class MessageRouter {
     }
 
     return session;
+  }
+
+  private handleCommand(message: UnifiedMessage, session: Session): CommandResult {
+    const text = message.text?.trim();
+    if (!text?.startsWith('/')) {
+      return { handled: false };
+    }
+
+    const [command, ...args] = text.split(/\s+/);
+
+    switch (command.toLowerCase()) {
+      case '/status':
+        return {
+          handled: true,
+          text: [
+            '当前会话状态',
+            `state: ${session.state}`,
+            `cwd: ${session.workingDirectory}`,
+            `session: ${session.sdkSessionId || '(none)'}`,
+            `history: ${session.chatHistory.length}`,
+            `permission: ${session.permissionMode || 'default'}`,
+            `model: ${session.model || '(default)'}`,
+          ].join('\n'),
+        };
+
+      case '/clear':
+        session.state = 'idle';
+        session.sdkSessionId = undefined;
+        session.chatHistory = [];
+        session.lastActiveAt = Date.now();
+        this.sessionStore.set(session.id, session);
+        return {
+          handled: true,
+          text: '已清空当前会话上下文。后续消息会从新会话开始。',
+        };
+
+      case '/cwd': {
+        if (args.length === 0) {
+          return {
+            handled: true,
+            text: `当前工作目录:\n${session.workingDirectory}`,
+          };
+        }
+
+        const requestedPath = args.join(' ');
+        const nextPath = path.resolve(session.workingDirectory, requestedPath);
+
+        if (!fs.existsSync(nextPath)) {
+          return {
+            handled: true,
+            text: `目录不存在:\n${nextPath}`,
+          };
+        }
+
+        if (!fs.statSync(nextPath).isDirectory()) {
+          return {
+            handled: true,
+            text: `不是目录:\n${nextPath}`,
+          };
+        }
+
+        session.workingDirectory = nextPath;
+        session.lastActiveAt = Date.now();
+        this.sessionStore.set(session.id, session);
+
+        return {
+          handled: true,
+          text: `已切换工作目录:\n${nextPath}`,
+        };
+      }
+
+      case '/model': {
+        if (args.length === 0) {
+          return {
+            handled: true,
+            text: `当前模型: ${session.model || '(default)'}`,
+          };
+        }
+
+        const nextModel = args.join(' ').trim();
+        session.model = nextModel || undefined;
+        session.lastActiveAt = Date.now();
+        this.sessionStore.set(session.id, session);
+
+        return {
+          handled: true,
+          text: `已切换模型: ${session.model || '(default)'}`,
+        };
+      }
+
+      case '/permission': {
+        if (args.length === 0) {
+          return {
+            handled: true,
+            text: `当前权限模式: ${session.permissionMode || 'default'}`,
+          };
+        }
+
+        const nextMode = args[0] as Session['permissionMode'];
+        if (
+          nextMode !== 'default' &&
+          nextMode !== 'acceptEdits' &&
+          nextMode !== 'plan' &&
+          nextMode !== 'auto'
+        ) {
+          return {
+            handled: true,
+            text: '无效权限模式。可用值: default, acceptEdits, plan, auto',
+          };
+        }
+
+        session.permissionMode = nextMode;
+        session.lastActiveAt = Date.now();
+        this.sessionStore.set(session.id, session);
+
+        return {
+          handled: true,
+          text: `已切换权限模式: ${nextMode}`,
+        };
+      }
+
+      default:
+        return {
+          handled: true,
+          text: '未知命令。可用命令: /status, /clear, /cwd [path], /model [name], /permission [mode]',
+        };
+    }
   }
 
   /**

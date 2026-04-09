@@ -9,9 +9,12 @@
 - 🔌 **插件化架构** - 轻松添加新平台和新 Agent
 - 🔄 **统一消息格式** - 所有平台使用相同的消息接口
 - 🚀 **并发处理** - 多平台同时监听，智能并发控制
-- 💬 **会话管理** - 自动管理多用户会话状态
+- 💬 **会话管理** - 自动管理多用户会话状态，支持持久化存储
 - 🛡️ **类型安全** - 完整的 TypeScript 类型定义
 - 📦 **零依赖核心** - 核心逻辑无额外依赖
+- 🤖 **多 Agent 支持** - 内置 Claude Code 和 Codex 支持
+- 💾 **会话持久化** - 服务重启后自动恢复会话
+- ⚡ **智能提示** - 处理延迟自动发送"正在处理"提示
 
 ## 🏗️ 架构
 
@@ -41,7 +44,7 @@
                        ▼
          ┌─────────────────────────────┐
          │         AI Agent             │
-         │   (Claude Code / GPT-4)      │
+         │  (Codex / Claude Code)       │
          └─────────────────────────────┘
 ```
 
@@ -56,20 +59,30 @@ npm install
 npm run build
 ```
 
-### 2. 配置
+### 2. 配置微信（推荐扫码方式）
 
-创建 `.env` 文件：
+运行交互式配置向导：
+
+```bash
+npm run setup:wechat
+```
+
+选择 `scan` 模式，用微信扫码即可自动获取 Token 并写入 `.env` 文件。
+
+**或者手动创建 `.env` 文件**：
 
 ```bash
 # 微信
 WECHAT_TOKEN=your_wechat_bot_token
+WECHAT_ACCOUNT_ID=your_account_id
 
 # 飞书
 FEISHU_APP_ID=your_app_id
 FEISHU_APP_SECRET=your_app_secret
 
-# 工作目录（可选）
+# 可选配置
 WORKING_DIR=/path/to/your/project
+PERMISSION_MODE=default
 ```
 
 ### 3. 启动
@@ -149,6 +162,26 @@ class MyCustomAgent implements Agent {
 const router = new MessageRouter(new MyCustomAgent());
 ```
 
+### 使用 Claude Code Agent
+
+```typescript
+import { MessageRouter, WeChatAdapter, ClaudeCodeAgent } from 'im-agent-bridge';
+
+// 使用 Claude Code Agent
+const agent = new ClaudeCodeAgent();
+const router = new MessageRouter(agent, {
+  workingDirectory: '/path/to/project',
+  permissionMode: 'acceptEdits',  // 自动接受编辑
+});
+
+// 注册微信
+const wechat = new WeChatAdapter();
+wechat.setAuth(token, baseUrl, accountId);
+router.registerAdapter(wechat);
+
+await router.start();
+```
+
 ### 添加回调
 
 ```typescript
@@ -197,6 +230,55 @@ class MyPlatformAdapter implements IMAdapter {
 
   // ... 其他方法
 }
+```
+
+## 🆕 新功能
+
+### 会话持久化
+
+所有会话自动保存到 `.im-agent-bridge/sessions/` 目录，服务重启后自动恢复：
+
+```typescript
+// 无需额外配置，自动启用
+const router = new MessageRouter(agent);
+await router.start();
+
+// 重启后，用户的聊天历史和 Agent 会话 ID 都会恢复
+```
+
+如果文件存储失败，会自动降级到内存存储，保证服务可用性。
+
+### 智能处理提示
+
+当 Agent 处理超过 1.5 秒时，自动向用户发送"正在处理，请稍候..."提示：
+
+- **延迟发送**: 快速响应不打扰用户
+- **冷却期**: 30 秒内不重复提示
+- **自动清理**: 处理完成立即取消定时器
+
+### 并发控制
+
+当用户发送新消息时，自动取消正在处理的旧查询：
+
+```typescript
+// 用户发送: "帮我写个函数"
+// Agent 开始处理...
+// 用户又发送: "算了，不用了"
+// → 自动取消第一个查询，优先处理新消息
+```
+
+### 权限模式
+
+支持 4 种权限模式：
+
+- `default`: 每个工具都需要确认（最安全）
+- `acceptEdits`: 自动允许编辑类工具
+- `plan`: 只读模式，不修改文件
+- `auto`: 自动允许所有工具（危险，仅开发环境）
+
+```bash
+# .env 文件
+PERMISSION_MODE=acceptEdits
 ```
 
 ## 📝 核心概念

@@ -90,7 +90,25 @@ PERMISSION_MODE=default
 
 ---
 
-## 第四步：启动服务
+## 第四步：选择 Agent
+
+默认使用 Codex Agent。如果需要使用 Claude Code Agent，修改 `src/main.ts`:
+
+```typescript
+// 使用 Codex (默认)
+import { CodexAgent } from './agents/codex.js';
+const agent = new CodexAgent();
+
+// 或使用 Claude Code
+import { ClaudeCodeAgent } from './agents/claude.js';
+const agent = new ClaudeCodeAgent();
+```
+
+详见 [Agent 接入指南](./agents.md)。
+
+---
+
+## 第五步：启动服务
 
 ### 方式 1：直接启动
 
@@ -126,7 +144,7 @@ docker run -d \
 
 ---
 
-## 第五步：测试连接
+## 第六步：测试连接
 
 启动成功后，你会看到：
 
@@ -152,6 +170,60 @@ docker run -d \
 收到你的消息！我是 Claude，通过 IM Agent Bridge 运行。
 有什么可以帮助你的吗？
 ```
+
+---
+
+## 会话持久化
+
+所有微信会话自动保存到 `.im-agent-bridge/sessions/` 目录：
+
+```bash
+.im-agent-bridge/
+└── sessions/
+    ├── wechat_user123.json
+    └── wechat_user456.json
+```
+
+每个会话文件包含：
+- 聊天历史
+- Agent 会话 ID (用于恢复)
+- 工作目录
+- 权限模式
+- 创建和最后活跃时间
+
+**服务重启后，用户的所有上下文都会自动恢复**。
+
+如果文件存储失败（如权限不足），系统会自动降级到内存存储，不影响服务可用性。
+
+---
+
+## 智能提示
+
+当 Agent 处理超过 1.5 秒时，会自动向用户发送"正在处理，请稍候..."提示：
+
+- ⚡ 快速响应（<1.5秒）不打扰用户
+- 🕐 30 秒冷却期，避免频繁提示
+- ✅ 处理完成立即取消定时器
+
+您可以在 `src/router.ts` 中调整这些参数。
+
+---
+
+## 并发控制
+
+当用户发送新消息时，自动取消正在处理的旧查询：
+
+```
+用户: "帮我写个排序函数"
+Bot: [开始处理...]
+用户: "算了，换个简单的问题"
+Bot: [自动取消第一个查询，优先处理新消息]
+```
+
+这确保：
+- ✅ 新消息优先处理
+- ✅ 节省计算资源
+- ✅ 更快的响应时间
 
 ---
 
